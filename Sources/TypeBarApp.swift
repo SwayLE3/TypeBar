@@ -10,7 +10,14 @@ struct TypeBarApp: App {
             PopoverView()
                 .environment(store)
         } label: {
-            Text(store.menuTitle)
+            // Image + texte dans un HStack : c'est la seule combinaison que la barre des menus
+            // affiche correctement (une image insérée dans un Text y est ignorée)
+            HStack(spacing: 2) {
+                Image("MenuBarIcon")
+                if !store.menuTitle.isEmpty {
+                    Text(store.menuTitle)
+                }
+            }
         }
         .menuBarExtraStyle(.window) // un vrai panneau au clic, pas un simple menu
     }
@@ -110,6 +117,9 @@ struct PopoverView: View {
     private var stats: some View {
         VStack(alignment: .leading, spacing: 12) {
             statsGrid
+            if store.hasKey, !store.history.isEmpty {
+                ProgressChart(results: store.chartResults, mode: store.mode, tint: store.accent.color)
+            }
             if let activity = store.activity {
                 ActivityGraph(activity: activity, tint: store.accent.color)
             }
@@ -125,8 +135,10 @@ struct PopoverView: View {
                     row("Best \(store.mode.label(for: length))", store.bests[length].map(fmtBest))
                 }
             }
-            row("Last test", store.last.map { "\(fmt($0.wpm)) wpm (\($0.mode) \($0.mode2))" })
+            row("Last test", store.last.map { "\(fmt($0.wpm)) wpm (\(testLabel($0)))" })
             row("Streak", store.streak.map { "\($0.length) d (max \($0.maxLength))" })
+            row("Tests", store.typingStats?.completedTests.map { "\($0.formatted()) completed" })
+            row("Time typing", store.typingStats?.timeTyping.map(fmtDuration))
             if let date = store.lastUpdate {
                 row("Updated", date.formatted(date: .omitted, time: .shortened))
             }
@@ -138,14 +150,16 @@ struct PopoverView: View {
         @Bindable var store = store
         return VStack(alignment: .leading, spacing: 10) {
             Text("Settings").font(.subheadline.weight(.semibold))
+            // Le sélecteur segmenté est large : sur sa propre ligne, il ne pousse pas la grille
+            // au-delà des 280 pt du panneau (sinon tout le contenu est décalé vers la gauche)
+            Text("Theme").font(.callout).foregroundStyle(.secondary)
+            Picker("Theme", selection: $store.appearance) {
+                ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                GridRow {
-                    Text("Theme").foregroundStyle(.secondary)
-                    Picker("Theme", selection: $store.appearance) {
-                        ForEach(Appearance.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                }
                 GridRow {
                     Text("Accent").foregroundStyle(.secondary)
                     Picker("Accent", selection: $store.accent) {
@@ -160,8 +174,8 @@ struct PopoverView: View {
                 }
                 if !store.mode.lengths.isEmpty {
                     GridRow {
-                        Text("Menu bar").foregroundStyle(.secondary)
-                        Picker("Menu bar", selection: $store.menuLength) {
+                        Text("Bar record").foregroundStyle(.secondary)
+                        Picker("Bar record", selection: $store.menuLength) {
                             ForEach(store.mode.lengths, id: \.self) { length in
                                 Text(store.mode.label(for: length)).tag(String?.some(length))
                             }
@@ -170,6 +184,19 @@ struct PopoverView: View {
                 }
             }
             .labelsHidden()
+            .font(.callout)
+
+            Text("Show in menu bar").font(.callout).foregroundStyle(.secondary)
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+                GridRow {
+                    menuItemToggle(.streak)
+                    menuItemToggle(.best)
+                }
+                GridRow {
+                    menuItemToggle(.tests)
+                    menuItemToggle(.time)
+                }
+            }
             .font(.callout)
 
             Button("Done") { showingSettings = false }
@@ -218,6 +245,37 @@ struct PopoverView: View {
             Text(title).foregroundStyle(.secondary)
             Text(value ?? "—").monospacedDigit()
         }
+    }
+
+    /// « 60 s », « 25 words », ou juste le mode pour quote/zen/custom
+    /// (pour quote, mode2 est l'id de la citation : trop long et sans intérêt ici).
+    private func testLabel(_ result: LastResult) -> String {
+        guard let mode = TestMode(rawValue: result.mode), !mode.lengths.isEmpty else { return result.mode }
+        return mode.label(for: result.mode2)
+    }
+
+    private func menuItemToggle(_ item: MenuBarItem) -> some View {
+        Toggle(isOn: Binding(
+            get: { store.menuItems.contains(item) },
+            set: { on in
+                if on { store.menuItems.insert(item) } else { store.menuItems.remove(item) }
+            }
+        )) {
+            if item == .best {
+                // Le record s'affiche à côté du logo dans la barre : même icône ici
+                HStack(spacing: 4) {
+                    Image("MenuBarIcon").resizable().frame(width: 13, height: 13)
+                    Text(item.title)
+                }
+            } else {
+                Text(item.title)
+            }
+        }
+        .toggleStyle(.checkbox)
+    }
+
+    private func fmtDuration(_ seconds: Double) -> String {
+        Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
     }
 
     private func fmtBest(_ pb: PersonalBest) -> String {

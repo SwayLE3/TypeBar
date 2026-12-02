@@ -20,7 +20,9 @@ struct Streak: Decodable {
     let lastResultTimestamp: Double?
 }
 
-struct LastResult: Decodable {
+/// Un résultat de test (dernier test, ou historique pour le graphique de progression).
+/// Codable pour garder l'historique en cache entre deux lancements.
+struct LastResult: Codable {
     let wpm: Double
     let acc: Double
     let mode: String
@@ -33,6 +35,14 @@ struct LastResult: Decodable {
 struct TestActivity: Decodable {
     let testsByDays: [Int?]
     let lastDay: Double
+}
+
+/// Stats globales du compte (champs optionnels côté API).
+struct TypingStats: Decodable {
+    let completedTests: Int?
+    let startedTests: Int?
+    /// En secondes.
+    let timeTyping: Double?
 }
 
 enum MonkeytypeError: LocalizedError {
@@ -54,6 +64,18 @@ struct MonkeytypeAPI {
     let apeKey: String
     private let base = URL(string: "https://api.monkeytype.com")!
 
+    /// Session sans cache disque. Quand l'espace disque manque, macOS (CacheDelete) ferme les apps
+    /// sandboxées pour vider leur dossier Caches, sans les relancer : TypeBar « disparaissait ».
+    /// Les réponses de l'API sont toujours redemandées, un cache HTTP ne servait à rien.
+    private static let session = URLSession(configuration: .ephemeral)
+
+    /// Supprime le cache HTTP laissé par les anciennes versions (Caches/<bundle id>/Cache.db).
+    static func removeLegacyDiskCache() {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
+              let bundleID = Bundle.main.bundleIdentifier else { return }
+        try? FileManager.default.removeItem(at: caches.appendingPathComponent(bundleID))
+    }
+
     private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T? {
         var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { comps.queryItems = query }
@@ -62,7 +84,7 @@ struct MonkeytypeAPI {
         request.setValue("ApeKey \(apeKey)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 15
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await Self.session.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else { throw MonkeytypeError.http(code) }
 
@@ -82,6 +104,17 @@ struct MonkeytypeAPI {
 
     func streak() async throws -> Streak? {
         try await get("users/streak")
+    }
+
+    func typingStats() async throws -> TypingStats? {
+        try await get("users/stats")
+    }
+
+    /// Derniers résultats, du plus récent au plus ancien.
+    /// Attention : limité à 30 requêtes par jour avec une ApeKey.
+    func recentResults(limit: Int) async throws -> [LastResult] {
+        let results: [LastResult]? = try await get("results", query: [.init(name: "limit", value: String(limit))])
+        return (results ?? []).sorted { $0.timestamp > $1.timestamp }
     }
 
     func testActivity() async throws -> TestActivity? {

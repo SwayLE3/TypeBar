@@ -66,16 +66,21 @@ struct ActivityGraph: View {
     }
 
     private func monthLabels(_ weeks: [[ActivityDay?]]) -> some View {
-        ZStack(alignment: .topLeading) {
+        let width = CGFloat(weeks.count) * (cell + gap) - gap
+        return ZStack(alignment: .topLeading) {
             ForEach(Self.monthStarts(weeks), id: \.week) { label in
+                let x = CGFloat(label.week) * (cell + gap)
                 Text(label.date.formatted(Self.monthFormat))
                     .font(.system(size: 9))
                     .foregroundStyle(.secondary)
                     .fixedSize()
-                    .offset(x: CGFloat(label.week) * (cell + gap))
+                    // Dans les dernières colonnes, le mois est calé sur le bord droit du graphe
+                    // pour ne pas être coupé (ex. « Dec » au début de décembre)
+                    .frame(width: max(width - x, 0), alignment: label.week >= weeks.count - 3 ? .trailing : .leading)
+                    .offset(x: x)
             }
         }
-        .frame(width: CGFloat(weeks.count) * (cell + gap), height: 11, alignment: .topLeading)
+        .frame(width: width, height: 11, alignment: .topLeading)
     }
 
     private var legend: some View {

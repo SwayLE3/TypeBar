@@ -31,6 +31,22 @@ enum TestMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// Ce qu'on peut afficher dans la barre des menus.
+enum MenuBarItem: String, CaseIterable, Identifiable {
+    case streak, best, tests, time
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .streak: "🔥 Streak"
+        case .best: "Best"
+        case .tests: "🏁 Tests"
+        case .time: "⏱️ Time typing"
+        }
+    }
+}
+
 /// Apparence du panneau : celle du système, ou forcée en clair/sombre.
 enum Appearance: String, CaseIterable, Identifiable {
     case system, light, dark
